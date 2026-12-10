@@ -499,36 +499,36 @@
       '공기청정기': 'cat-cleaner'
     };
 
-    // 파라미터 검증
-    if (!category || !manufacturer || !modelsData[category] || !modelsData[category][manufacturer]) {
-      location.href = 'index.html';
-    }
-
-    // 페이지 초기화
-    document.getElementById('manufacturerName').textContent = manufacturer;
-    document.getElementById('pageTitle').textContent = `${manufacturer} 모델 선택`;
-    document.getElementById('categoryLink').textContent = category;
-    document.getElementById('categoryLink').href = `manufacturers.html?category=${encodeURIComponent(category)}`;
-
     // 모델별 매뉴얼 개수 가져오기
     async function loadModels() {
+      if (!category || !manufacturer || !Object.hasOwn(modelsData, category)) {
+        location.href = 'index.html';
+        return;
+      }
+
+      document.getElementById('manufacturerName').textContent = manufacturer;
+      document.getElementById('pageTitle').textContent = `${manufacturer} 모델 선택`;
+      document.getElementById('categoryLink').textContent = category;
+      document.getElementById('categoryLink').href = `manufacturers.html?category=${encodeURIComponent(category)}`;
+
       try {
+        const categoryModels = modelsData[category];
+        const models = new Set(Object.hasOwn(categoryModels, manufacturer) ? categoryModels[manufacturer] : []);
         // 기존 모델 목록은 그대로 유지하고 DB에서 추가된 모델만 병합합니다.
         // DB 조회가 실패해도 기존 사이트 기능에는 영향이 없습니다.
         try {
           if (window.STEquipmentModels) {
             const dbRows = await window.STEquipmentModels.getDbRows();
             dbRows.filter(r => r.category === category && r.manufacturer === manufacturer).forEach(r => {
-              if (!modelsData[category][manufacturer].includes(r.model)) modelsData[category][manufacturer].push(r.model);
+              if (typeof r.model === 'string' && r.model.trim()) models.add(r.model);
             });
           }
         } catch (e) { console.warn('[모델관리] 모델 목록 병합 실패 - 기존 목록 사용:', e); }
 
-        const models = modelsData[category][manufacturer];
         const colorClass = categoryColorClass[category];
         const grid = document.getElementById('modelGrid');
         
-        if (models.length === 0) {
+        if (models.size === 0) {
           document.getElementById('loadingState').classList.add('hidden');
           document.getElementById('emptyState').classList.remove('hidden');
           return;
@@ -536,7 +536,7 @@
 
         // 각 모델별 매뉴얼 개수 조회
         const modelsWithCount = await Promise.all(
-          models.map(async (model) => {
+          Array.from(models, async (model) => {
             const { count, error } = await supabase
               .from('manuals')
               .select('*', { count: 'exact', head: true })
@@ -553,15 +553,27 @@
         );
 
         // 모델 카드 렌더링
-        grid.innerHTML = modelsWithCount.map(model => `
-          <div class="model-card ${colorClass}" onclick="goToManuals('${model.name}')">
-            <div class="model-header">
-              <div class="model-name">${model.name}</div>
-              <div class="model-manufacturer">${manufacturer}</div>
-            </div>
-            <div class="model-count">${model.count}개의 매뉴얼</div>
-          </div>
-        `).join('');
+        grid.replaceChildren(...modelsWithCount.map(model => {
+          const card = document.createElement('div');
+          card.className = `model-card ${colorClass}`;
+          card.addEventListener('click', () => goToManuals(model.name));
+
+          const header = document.createElement('div');
+          header.className = 'model-header';
+          const name = document.createElement('div');
+          name.className = 'model-name';
+          name.textContent = model.name;
+          const maker = document.createElement('div');
+          maker.className = 'model-manufacturer';
+          maker.textContent = manufacturer;
+          header.append(name, maker);
+
+          const count = document.createElement('div');
+          count.className = 'model-count';
+          count.textContent = `${model.count}개의 매뉴얼`;
+          card.append(header, count);
+          return card;
+        }));
 
         document.getElementById('loadingState').classList.add('hidden');
         grid.classList.remove('hidden');
